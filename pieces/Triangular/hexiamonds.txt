@@ -1,0 +1,53 @@
+cell type: TriangularCell
+Center has to be on an upside down triangle
+Rotation centers will go:
+5C1
+432
+
+--+---
+*
+
+-+-
+---
+*
+
+-x--
+---
+*
+
+ -+
+----
+*
+ x-
+-----
+*
+
+--
++-
+--
+*
+
+ -
+-+--
+  -
+*
+
+ x--
+----
+*
+
+ -x
+-----
+*
+
+-+---
+-
+*
+
+--x
+ ----
+*
+
+ -x-
+----
+*
