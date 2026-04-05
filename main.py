@@ -199,6 +199,8 @@ class TkBoardAndPieces(object):
         # recreate board and piece previews
         self.redrawBoard()
         self.resetPiecePreviews()
+        if self.selected is not None:
+            self.resetSelectedPosition()
 
     def redrawBoard(self):
         # delete existing board shapes
@@ -456,6 +458,7 @@ class TkPieceEditor(TkBoardAndPieces):
 
     def toggleMode(self):
         self.mode = 1 - self.mode
+        self.deselectPiece()
 
     def piecePreviewColor(self, i):
         return 'red' if i == self.selected else 'green'
@@ -507,7 +510,8 @@ class TkPieceEditor(TkBoardAndPieces):
         '''
         self.board.toggleCell(cell)
         self.redrawBoard()
-        self.resetSelectedPosition()
+        if self.selected is not None:
+            self.resetSelectedPosition()
 
     def handleBoardMouseWheel(self, event):
         if event.delta > 0:
@@ -582,6 +586,16 @@ class TkPieceEditor(TkBoardAndPieces):
         self.redrawBoard()
         self.resetSelectedPosition()
 
+    def expandBoardY(self):
+        '''
+            Add an additional row of cells to the board
+        '''
+        y = max(c.y for c in self.board.allCenters()) + 1
+        for x in range(min(c.x for c in self.board.allCenters()),
+                       max(c.x for c in self.board.allCenters()) + 1):
+            self.board.addCell(self.cellType(x, y))
+        self.redrawBoard()
+        self.resetSelectedPosition()
 
 class TkPolyforms(TkBoardAndPieces):
     '''
@@ -910,10 +924,15 @@ class MainApplication(object):
         window.columnconfigure(0, weight=1)
         window.columnconfigure(1, weight=2)
 
+        windowWidth = window.winfo_width()
+        windowHeight = window.winfo_height()
+        boardCanvasWidth = windowWidth * 2 // 3
+        pieceCanvasWidth = windowWidth // 3
+
         # create the canvases
-        self.boardCanvas = tk.Canvas(window, width=750, height=750, bg='black')
+        self.boardCanvas = tk.Canvas(window, width=boardCanvasWidth, height=windowHeight, bg='black')
         self.boardCanvas.grid(column=1, row=0)
-        self.pieceCanvas = tk.Canvas(window, width=375, height=750, bg='gray')
+        self.pieceCanvas = tk.Canvas(window, width=pieceCanvasWidth, height=windowHeight, bg='gray')
         self.pieceCanvas.grid(column=0, row=0)
         window.update()
 
@@ -921,7 +940,10 @@ class MainApplication(object):
             board, 
             pieces, pieceCounts, 
             self.boardCanvas, self.pieceCanvas, 
-            canvasDimensions=(750, 750, 375, 750)
+            canvasDimensions=(
+                boardCanvasWidth, windowHeight,
+                pieceCanvasWidth, windowHeight
+            )
         )
 
         self.solving = False
@@ -965,7 +987,8 @@ class MainApplication(object):
         def menuNew():
             stopSolve()
             win = tk.Toplevel()
-            win.geometry('1750x1000+600+400')
+            win.geometry('1125x750+600+400')
+            win.update()
             PieceEditorApplication(
                 win, 
                 [piece.copy() for piece in self.Poly.allPieces], 
@@ -1008,10 +1031,10 @@ class MainApplication(object):
         self.solveMenu.add_command(label='Start solving', command=toggleSolve)
 
         # bind resize
-        def resizeCanvases(event):
+        def onConfigure(event):
             if event.widget == self.parent:
                 self.resizeCanvases(event.width, event.height)
-        window.bind('<Configure>', resizeCanvases)
+        window.bind('<Configure>', onConfigure)
         window.bind('<KeyPress>', self.Poly.handleKey)
 
         self.resizeCanvases(window.winfo_width(), window.winfo_height())
@@ -1024,25 +1047,34 @@ class MainApplication(object):
 class PieceEditorApplication(tk.Frame):
     def __init__(self, parent, pieces, pieceCounts, board, *args, **kwargs):
         super().__init__(parent, *args, **kwargs)
+        self.parent = parent
         self.columnconfigure(0, weight=1)
         self.columnconfigure(1, weight=2)
         self.columnconfigure(2, weight=4)
 
+        windowWidth = self.parent.winfo_width()
+        windowHeight = self.parent.winfo_height()
+        pieceCanvasWidth = windowWidth * 2 // 7
+        boardCanvasWidth = windowWidth * 4 // 7
+
         # set up canvases
-        pieceCanvas = tk.Canvas(self, width=500, height=1000, bg='gray')
-        pieceCanvas.grid(row=0, column=1)
-        boardCanvas = tk.Canvas(self, width=1000, height=1000, bg='black')
-        boardCanvas.grid(row=0, column=2)
-        self.update()
+        self.pieceCanvas = tk.Canvas(self, width=pieceCanvasWidth, height=windowHeight, bg='gray')
+        self.pieceCanvas.grid(row=0, column=1)
+        self.boardCanvas = tk.Canvas(self, width=boardCanvasWidth, height=windowHeight, bg='black')
+        self.boardCanvas.grid(row=0, column=2)
+        parent.update()
 
         # initialize piece editor object
         self.pieceEditor = TkPieceEditor(
             pieces, 
             pieceCounts, 
-            boardCanvas, 
-            pieceCanvas, 
-            board, 
-            canvasDimensions=(1000, 1000, 500, 1000)
+            self.boardCanvas, 
+            self.pieceCanvas, 
+            board,
+            canvasDimensions=(
+                boardCanvasWidth, windowHeight, 
+                pieceCanvasWidth, windowHeight
+            )
         )
 
         # set up panel frame with buttons
@@ -1077,7 +1109,7 @@ class PieceEditorApplication(tk.Frame):
             print('Selected', filename)
             pieces, counts = piecesFromFile(filename)
             self.pieceEditor.deleteShapes()
-            self.pieceEditor = TkPieceEditor(pieces, counts, boardCanvas, pieceCanvas)
+            self.pieceEditor = TkPieceEditor(pieces, counts, self.boardCanvas, self.pieceCanvas)
         loadFile = ttk.Button(
             panelFrame, 
             text='Load Pieces...', 
@@ -1122,19 +1154,38 @@ class PieceEditorApplication(tk.Frame):
 
         def toggleModeClicked():
             self.pieceEditor.toggleMode()
-        ttk.Button(
+            if self.pieceEditor.mode:
+                self.toggleButton.config(text='Switch to Editing Pieces')
+            else:
+                self.toggleButton.config(text='Switch to Editing Board')
+        self.toggleButton = ttk.Button(
             panelFrame, 
-            text='Toggle', 
+            text='Switch to Editing Board', 
             command=toggleModeClicked
-        ).pack()
+        )
+        self.toggleButton.pack()
         
+        def expandBoardClicked():
+            self.pieceEditor.expandBoardX()
+            self.pieceEditor.expandBoardY()
         ttk.Button(
             panelFrame,
-            text='expand X',
-            command=self.pieceEditor.expandBoardX
+            text='Expand Board',
+            command=expandBoardClicked
         ).pack()
 
         panelFrame.grid(row=0, column=0)
+
+        # bind resize
+        def onConfigure(event):
+            if event.widget == self.parent:
+                self.resizeCanvases(event.width, event.height)
+        self.parent.bind('<Configure>', onConfigure)
+
+    def resizeCanvases(self, windowWidth, windowHeight):
+        self.boardCanvas.config(width=4 * windowWidth // 7, height=windowHeight)
+        self.pieceCanvas.config(width=2 * windowWidth // 7, height=windowHeight)
+        self.pieceEditor.updateCanvases()
 
 CELL_TYPES = {
     'Cartesian': CartesianCell,
@@ -1302,6 +1353,7 @@ def main():
     root.title('Polyforms')
     
     root.option_add('*tearOff', tk.FALSE)
+    root.update()
 
     app = MainApplication(root, P, counts, B)
     #app.pack(fill='both', expand=True)
